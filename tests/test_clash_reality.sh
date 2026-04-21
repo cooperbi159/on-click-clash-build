@@ -50,6 +50,9 @@ assert_contains "${yaml}" "flow: xtls-rprx-vision" "yaml vision flow"
 assert_contains "${yaml}" "client-fingerprint: chrome" "yaml client fingerprint"
 assert_contains "${yaml}" "public-key: PUBKEY" "yaml public key"
 assert_contains "${yaml}" "short-id: deadbeef" "yaml short id"
+assert_contains "${yaml}" "  - DOMAIN-SUFFIX,cn,DIRECT" "yaml cn direct rule"
+assert_contains "${yaml}" "  - GEOIP,CN,DIRECT" "yaml geoip cn direct rule"
+assert_contains "${yaml}" "  - MATCH,Proxy" "yaml final proxy rule"
 if [[ "${yaml}" == *"packet-encoding:"* ]]; then
   fail "yaml should stay minimal: packet-encoding present"
 fi
@@ -58,6 +61,9 @@ if [[ "${yaml}" == *"alpn:"* ]]; then
 fi
 if [[ "${yaml}" == *"fingerprint:"* && "${yaml}" != *"client-fingerprint:"* ]]; then
   fail "yaml should not contain extra fingerprint key"
+fi
+if [[ "${yaml}" == *"DIRECT"* && "${yaml}" != *"      - DIRECT"* && "${yaml}" != *"  - DOMAIN-SUFFIX,cn,DIRECT"* && "${yaml}" != *"  - GEOIP,CN,DIRECT"* ]]; then
+  fail "yaml should only include direct in proxy group and direct rules"
 fi
 
 metadata="$(render_metadata_env "1.2.3.4" "443" "9090" "demo-token" "sub/demo.yaml" "11111111-1111-1111-1111-111111111111" "PUBKEY" "PRIVKEY" "deadbeef" "www.cloudflare.com" "chrome")"

@@ -14,6 +14,7 @@ One-command deployment for an Ubuntu 22 VPS that installs an `Xray VLESS + TCP +
 - Writes a server config for Xray
 - Writes a local Clash Verge YAML file
 - Hosts an online subscription YAML file with a `systemd`-managed Python HTTP server
+- Uses a simple default rule set: China domains and `GEOIP,CN` go `DIRECT`, everything else goes `Proxy`
 
 ## Quick start
 

@@ -243,6 +243,8 @@ proxy-groups:
       - ${node_name}
       - DIRECT
 rules:
+  - DOMAIN-SUFFIX,cn,DIRECT
+  - GEOIP,CN,DIRECT
   - MATCH,Proxy
 EOF
 }
