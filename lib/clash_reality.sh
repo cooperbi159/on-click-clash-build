@@ -8,6 +8,11 @@ OUTPUT_DIR="/opt/clash-reality/output"
 XRAY_CONFIG_DIR="/usr/local/etc/xray"
 XRAY_CONFIG_FILE="${XRAY_CONFIG_DIR}/config.json"
 SUBSCRIPTION_SERVICE="/etc/systemd/system/clash-reality-subscription.service"
+HYSTERIA_CONFIG_DIR="/etc/hysteria"
+HYSTERIA_CONFIG_FILE="${HYSTERIA_CONFIG_DIR}/config.yaml"
+HYSTERIA_CERT_DIR="${HYSTERIA_CONFIG_DIR}/certs"
+HYSTERIA_CERT_FILE="${HYSTERIA_CERT_DIR}/server.crt"
+HYSTERIA_KEY_FILE="${HYSTERIA_CERT_DIR}/server.key"
 XRAY_RUNTIME_USER="${XRAY_RUNTIME_USER:-nobody}"
 XRAY_RUNTIME_GROUP="${XRAY_RUNTIME_GROUP:-nogroup}"
 
@@ -94,6 +99,16 @@ install_xray_core() {
     @ install ${version/latest/}
 }
 
+install_hysteria2_server() {
+  if command -v hysteria >/dev/null 2>&1; then
+    log "hysteria already installed, keeping current binary"
+    return
+  fi
+
+  log "installing official hysteria2 server"
+  HYSTERIA_USER=root bash <(curl -fsSL https://get.hy2.sh/)
+}
+
 generate_reality_keypair() {
   local output
 
@@ -127,6 +142,10 @@ render_metadata_env() {
   local short_id="$9"
   local mask_host="${10}"
   local fingerprint="${11}"
+  local hysteria_port="${12:-}"
+  local hysteria_password="${13:-}"
+  local hysteria_node_name="${14:-}"
+  local hysteria_masquerade_url="${15:-}"
 
   cat <<EOF
 SERVER_IP=${server_ip}
@@ -140,8 +159,13 @@ REALITY_PRIVATE_KEY=${private_key}
 SHORT_ID=${short_id}
 MASK_HOST=${mask_host}
 CLIENT_FINGERPRINT=${fingerprint}
+HYSTERIA_PORT=${hysteria_port}
+HYSTERIA_PASSWORD=${hysteria_password}
+HYSTERIA_NODE_NAME=${hysteria_node_name}
+HYSTERIA_MASQUERADE_URL=${hysteria_masquerade_url}
 OUTPUT_DIR=${OUTPUT_DIR}
 XRAY_CONFIG_FILE=${XRAY_CONFIG_FILE}
+HYSTERIA_CONFIG_FILE=${HYSTERIA_CONFIG_FILE}
 EOF
 }
 
@@ -249,6 +273,94 @@ rules:
 EOF
 }
 
+render_hysteria2_yaml() {
+  local node_name="$1"
+  local server_ip="$2"
+  local hysteria_port="$3"
+  local hysteria_password="$4"
+
+  cat <<EOF
+  - name: ${node_name}
+    type: hysteria2
+    server: ${server_ip}
+    port: ${hysteria_port}
+    password: ${hysteria_password}
+    sni: ${server_ip}
+    skip-cert-verify: true
+    alpn:
+      - h3
+EOF
+}
+
+render_combined_clash_yaml() {
+  local reality_node_name="$1"
+  local hysteria_node_name="$2"
+  local server_ip="$3"
+  local server_port="$4"
+  local uuid="$5"
+  local mask_host="$6"
+  local public_key="$7"
+  local short_id="$8"
+  local fingerprint="$9"
+  local hysteria_port="${10}"
+  local hysteria_password="${11}"
+  cat <<EOF
+mode: rule
+log-level: warning
+ipv6: false
+proxies:
+  - name: ${reality_node_name}
+    type: vless
+    server: ${server_ip}
+    port: ${server_port}
+    uuid: ${uuid}
+    flow: xtls-rprx-vision
+    network: tcp
+    tls: true
+    udp: true
+    servername: ${mask_host}
+    client-fingerprint: ${fingerprint}
+    reality-opts:
+      public-key: ${public_key}
+      short-id: ${short_id}
+$(render_hysteria2_yaml "${hysteria_node_name}" "${server_ip}" "${hysteria_port}" "${hysteria_password}")
+proxy-groups:
+  - name: Proxy
+    type: select
+    proxies:
+      - ${reality_node_name}
+      - ${hysteria_node_name}
+      - DIRECT
+rules:
+  - DOMAIN-SUFFIX,cn,DIRECT
+  - GEOIP,CN,DIRECT
+  - MATCH,Proxy
+EOF
+}
+
+render_hysteria2_server_config() {
+  local hysteria_port="$1"
+  local cert_file="$2"
+  local key_file="$3"
+  local hysteria_password="$4"
+  local masquerade_url="$5"
+
+  cat <<EOF
+listen: :${hysteria_port}
+tls:
+  cert: ${cert_file}
+  key: ${key_file}
+auth:
+  type: password
+  password: ${hysteria_password}
+masquerade:
+  type: proxy
+  proxy:
+    url: ${masquerade_url}
+    rewriteHost: true
+EOF
+}
+
 write_file() {
   local target="$1"
   local content="$2"
@@ -288,6 +400,7 @@ EOF
 configure_firewall() {
   local server_port="$1"
   local subscription_port="$2"
+  local hysteria_port="$3"
 
   if ! command -v ufw >/dev/null 2>&1; then
     apt-get install -y ufw
@@ -295,6 +408,7 @@ configure_firewall() {
 
   ufw allow "${server_port}/tcp"
   ufw allow "${subscription_port}/tcp"
+  ufw allow "${hysteria_port}/udp"
 }
 
 setup_subscription_service() {
@@ -350,4 +464,22 @@ load_metadata() {
 
 verify_xray_config() {
   xray run -test -config "${XRAY_CONFIG_FILE}"
+}
+
+generate_hysteria_self_signed_cert() {
+  local server_ip="$1"
+  install -d -m 700 "${HYSTERIA_CERT_DIR}"
+  openssl req -x509 -nodes -newkey rsa:2048 \
+    -keyout "${HYSTERIA_KEY_FILE}" \
+    -out "${HYSTERIA_CERT_FILE}" \
+    -sha256 -days 3650 \
+    -subj "/CN=${server_ip}" \
+    -addext "subjectAltName = IP:${server_ip}" >/dev/null 2>&1
+  chmod 600 "${HYSTERIA_KEY_FILE}"
+  chmod 644 "${HYSTERIA_CERT_FILE}"
+}
+
+write_hysteria_config() {
+  local content="$1"
+  write_file "${HYSTERIA_CONFIG_FILE}" "${content}" 600
 }

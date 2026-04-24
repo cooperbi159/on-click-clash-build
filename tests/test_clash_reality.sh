@@ -66,6 +66,20 @@ if [[ "${yaml}" == *"DIRECT"* && "${yaml}" != *"      - DIRECT"* && "${yaml}" !=
   fail "yaml should only include direct in proxy group and direct rules"
 fi
 
+combined_yaml="$(render_combined_clash_yaml "demo" "hy2-demo" "1.2.3.4" "443" "11111111-1111-1111-1111-111111111111" "www.cloudflare.com" "PUBKEY" "deadbeef" "chrome" "5443" "hy2-password")"
+assert_contains "${combined_yaml}" "type: vless" "combined yaml reality proxy"
+assert_contains "${combined_yaml}" "type: hysteria2" "combined yaml hy2 proxy"
+assert_contains "${combined_yaml}" "password: hy2-password" "combined yaml hy2 password"
+assert_contains "${combined_yaml}" "skip-cert-verify: true" "combined yaml hy2 insecure tls"
+assert_contains "${combined_yaml}" "port: 5443" "combined yaml hy2 port"
+
+hy2_config="$(render_hysteria2_server_config "5443" "/etc/hysteria/server.crt" "/etc/hysteria/server.key" "hy2-password" "https://www.cloudflare.com/")"
+assert_contains "${hy2_config}" "listen: :5443" "hy2 listen port"
+assert_contains "${hy2_config}" "password: hy2-password" "hy2 auth password"
+assert_contains "${hy2_config}" "cert: /etc/hysteria/server.crt" "hy2 cert path"
+assert_contains "${hy2_config}" "key: /etc/hysteria/server.key" "hy2 key path"
+assert_contains "${hy2_config}" "url: https://www.cloudflare.com/" "hy2 masquerade url"
+
 metadata="$(render_metadata_env "1.2.3.4" "443" "9090" "demo-token" "sub/demo.yaml" "11111111-1111-1111-1111-111111111111" "PUBKEY" "PRIVKEY" "deadbeef" "www.cloudflare.com" "chrome")"
 assert_contains "${metadata}" "SERVER_IP=1.2.3.4" "metadata ip"
 assert_contains "${metadata}" "SUBSCRIPTION_PATH=sub/demo.yaml" "metadata subscription path"
